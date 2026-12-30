@@ -43,6 +43,8 @@ const helium = require('./helium-profile');
 const extensions = new Map();
 const agents = new Map();
 const launches = new Map();
+const closingProfiles = new Map();
+const { setTimeout: delay } = require('node:timers/promises');
 
 function send(ws, msg) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -62,7 +64,7 @@ function start(agent) {
 
 function listProfiles(agent) {
   const disk = new Set(helium.configured());
-  const names = new Set(['default', ...disk, ...extensions.keys(), agent.profile]);
+  const names = new Set(['default', ...disk, ...extensions.keys(), ...closingProfiles.keys(), agent.profile]);
   return {
     active: agent.profile,
     profiles: [...names].sort().map(name => ({
@@ -85,11 +87,35 @@ function disconnect(profile) {
   }
 }
 
-function launchProfile(name) {
+// Stop routing immediately. The extension socket can disappear well before
+// Helium releases SingletonLock, so neither signal alone permits a relaunch.
+async function waitForShutdown(name, ws) {
+  const deadline = Date.now() + 5000;
+  try {
+    while (Date.now() < deadline) {
+      await delay(100);
+      if (ws.readyState === WebSocket.CLOSED && !helium.running(name)) return true;
+    }
+    // A cancelled window close must re-register before it can receive work.
+    ws.close(4001, 'Shutdown timed out');
+    return false;
+  } finally {
+    closingProfiles.delete(name);
+  }
+}
+
+function closeProfile(name) {
+  const ws = extensions.get(name);
+  extensions.delete(name);
+  closingProfiles.set(name, waitForShutdown(name, ws));
+  send(ws, { type: 'event', event: 'close_profile', data: { name } });
+}
+
+function launchProfile(name, deadline) {
   if (launches.has(name)) return launches.get(name).promise;
   let resolve, reject;
   const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
-  const timer = setTimeout(() => finish(new Error('Timed out waiting for extension in ' + name)), 25000);
+  const timer = setTimeout(() => finish(new Error('Timed out waiting for extension in ' + name)), deadline - Date.now());
   function finish(error) {
     if (launches.get(name)?.promise !== promise) return;
     clearTimeout(timer);
@@ -115,9 +141,16 @@ async function switchProfile(agent, msg) {
   if (!helium.valid(name) || [create, launch, close_others].some(v => typeof v !== 'boolean')) {
     throw new Error('Invalid profile name or options');
   }
+  const deadline = Date.now() + 25000;
+  const shutdown = closingProfiles.get(name);
+  if (shutdown) {
+    if (!launch) throw new Error('Profile closing. Use launch: true to reopen it.');
+    if (!(await shutdown)) throw new Error('Timed out waiting for Helium to close ' + name);
+    if (agents.get(agent.session) !== agent) return;
+  }
   if (!extensions.has(name)) {
     helium.ensure(name, create);
-    if (launch) await launchProfile(name);
+    if (launch) await launchProfile(name, deadline);
     if (!extensions.has(name) && !create) throw new Error('Profile offline. Use launch: true.');
   }
   if (agents.get(agent.session) !== agent) return;
@@ -131,7 +164,7 @@ async function switchProfile(agent, msg) {
     for (const other of extensions.keys()) {
       if (other === name || other === 'default') continue;
       if ([...agents.values()].some(a => a.profile === other || a.target === other)) continue;
-      send(extensions.get(other), { type: 'event', event: 'close_profile', data: { name: other } });
+      closeProfile(other);
       closing.push(other);
     }
   }
@@ -200,6 +233,7 @@ wss.on('connection', (ws, req) => {
         if (origin && name !== 'default' && origin !== helium.extensionOrigin(name)) {
           return ws.close(4002, 'Profile does not match extension path');
         }
+        if (closingProfiles.has(name)) return ws.close(4001, 'Profile closing');
         const old = extensions.get(name);
         ws.instanceId = msg.data?.instanceId;
         if (old && (!ws.instanceId || ws.instanceId !== old.instanceId)) {
@@ -275,7 +309,7 @@ function log(msg) {
 
 httpServer.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    log(`Port ${PORT} already in use. Another bridge is running — that's fine.`);
+    log(`Port ${PORT} already in use. Another bridge is running.`);
     log('MCP servers should connect to the existing bridge as clients.');
     process.exit(0);
   }

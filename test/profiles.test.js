@@ -8,14 +8,20 @@ const { once } = require('node:events');
 const { WebSocket } = require('ws');
 const { createInterface } = require('node:readline');
 
-async function fixture(t) {
+async function fixture(t, preload) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'obc-home-'));
   const server = require('node:net').createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
   const port = server.address().port;
   server.close();
   const env = { ...process.env, HOME: home, BRIDGE_PORT: String(port), INVOCATION_ID: '' };
-  const child = spawn(process.execPath, ['bridge-server/server.js', '--port', port], { env });
+  const args = ['bridge-server/server.js', '--port', port];
+  if (preload) {
+    const file = path.join(home, 'preload.cjs');
+    fs.writeFileSync(file, preload);
+    args.unshift('--require', file);
+  }
+  const child = spawn(process.execPath, args, { env });
   const sockets = [];
   t.after(() => {
     sockets.forEach(ws => ws.terminate());
@@ -170,4 +176,61 @@ test('rejects a Chromium extension claiming another named profile', async t => {
   ws.send(JSON.stringify({ type: 'event', event: 'connected', data: { profile: 'demo' } }));
   const [code] = await once(ws, 'close', { signal: AbortSignal.timeout(2000) });
   assert.equal(code, 4002);
+});
+
+test('switch-back waits for both socket shutdown and lock release, then launches once', async t => {
+  const { agent, extension, home } = await fixture(t, `
+    const fs = require('node:fs');
+    const helium = require(process.cwd() + '/bridge-server/helium-profile');
+    helium.running = () => fs.existsSync(process.env.HOME + '/locked') ? 42 : undefined;
+    helium.launch = name => {
+      fs.appendFileSync(process.env.HOME + '/launches', name);
+      return new (require('node:events').EventEmitter)();
+    };
+  `);
+  const lock = path.join(home, 'locked');
+  const launches = path.join(home, 'launches');
+  fs.mkdirSync(path.join(home, '.config/helium-profiles/work'), { recursive: true });
+  const old = await extension('work');
+  await extension();
+  const x = await agent('x', 'default');
+  const y = await agent('y', 'default');
+  x.post(action('switch_profile', { name: 'default', close_others: true }));
+  assert.deepEqual((await x.next()).data.closing, ['work']);
+  assert.equal((await old.next()).event, 'close_profile');
+
+  async function switchBack(client) {
+    client.post(action('switch_profile', { name: 'work', launch: true }, 'switch'));
+    // A list request acts as a barrier while the switch is pending.
+    client.post(action('list_profiles', {}, 'list'));
+    const reply = await client.next();
+    assert.equal(reply.id, 'list');
+    assert.equal(reply.data.active, 'default');
+    assert.equal(reply.data.profiles.find(p => p.name === 'work').connected, false);
+  }
+  y.post(change('work'));
+  assert.match((await y.next()).error, /closing/);
+  await switchBack(x);
+  // Even if no lock is visible, the old socket alone blocks relaunch.
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(fs.existsSync(launches), false);
+  fs.writeFileSync(lock, '');
+  old.close();
+  await once(old, 'close');
+  await switchBack(y);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(fs.existsSync(launches), false);
+  fs.unlinkSync(lock);
+  for (let i = 0; i < 100 && !fs.existsSync(launches); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(fs.readFileSync(launches, 'utf8'), 'work');
+  const fresh = await extension('work');
+  for (const client of [x, y]) {
+    const result = await client.next();
+    assert.equal(result.id, 'switch');
+    assert.equal(result.data.connected, true);
+    assert.equal(result.data.active, 'work');
+  }
+  x.post(action('list_tabs'));
+  assert.equal((await fresh.next()).type, 'session_start');
+  assert.equal((await fresh.next()).action, 'list_tabs');
 });

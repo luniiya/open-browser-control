@@ -52,7 +52,7 @@ function connectToBridge() {
 
   ws.on('open', () => {
     wsConnected = true;
-    // Don't send session_start yet — wait until a tool call actually needs the browser.
+    // Don't send session_start yet. Wait until a tool call actually needs the browser.
     // This avoids opening a tab group immediately when the MCP server starts.
   });
 
@@ -135,7 +135,7 @@ function ensureSession() {
 
 function updateSessionName(name) {
   if (!sessionStarted) {
-    // Session hasn't started yet — the name will be used when session_start is sent
+    // Session hasn't started yet. The name will be used when session_start is sent
     return;
   }
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -233,7 +233,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_screenshot',
-    description: 'Take a screenshot of the current browser page. Returns the file path to a saved PNG image. Screenshots are slow and heavy — prefer browser_get_dom and browser_get_page_info to understand page content and structure. Use screenshots only when you need to verify visual layout, debug rendering issues, or when DOM inspection is insufficient (e.g. canvas, images, charts). The response includes a `pageRect` describing which page-coordinate region the image depicts. To zoom into fine detail (especially after a full-page shot), call again with `rect:{x,y,width,height}` narrowed to a sub-region of that pageRect — coordinates are page CSS pixels.',
+    description: 'Take a screenshot of the current browser page. Returns the file path to a saved PNG image. Screenshots are slow and heavy. Prefer browser_get_dom and browser_get_page_info to understand page content and structure. Use screenshots only when you need to verify visual layout, debug rendering issues, or when DOM inspection is insufficient (e.g. canvas, images, charts). The response includes a `pageRect` describing which page-coordinate region the image depicts. To zoom into fine detail (especially after a full-page shot), call again with `rect:{x,y,width,height}` narrowed to a sub-region of that pageRect. Coordinates are page CSS pixels.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -307,7 +307,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_get_dom',
-    description: 'Get the page DOM structure. Returns interactive elements with their text, roles, and positions. This is the primary way to understand what is on the page — use it to find elements to click, read text content, and understand page layout. Faster and more detailed than screenshots.',
+    description: 'Get the page DOM structure. Returns interactive elements with their text, roles, and positions. This is the primary way to understand what is on the page. Use it to find elements to click, read text content, and understand page layout. Faster and more detailed than screenshots.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -318,7 +318,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_get_page_info',
-    description: 'Get current page metadata: URL, title, dimensions, scroll position. Use this to quickly check where you are and whether navigation succeeded — much faster than a screenshot.',
+    description: 'Get current page metadata: URL, title, dimensions, scroll position. Use this to quickly check where you are and whether navigation succeeded. This is much faster than a screenshot.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -348,7 +348,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_execute_js',
-    description: 'Execute JavaScript in the page context and return the result. Useful for extracting specific data, reading computed styles, or interacting with page APIs — often more precise than screenshots for getting exact values.',
+    description: 'Execute JavaScript in the page context and return the result. Useful for extracting specific data, reading computed styles, or interacting with page APIs. This is often more precise than screenshots for getting exact values.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -418,7 +418,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_new_tab_group',
-    description: 'Create a new named tab group for a task. Use this to organize browsing by task — each group gets a label visible in Chrome. The new group becomes the active group; new tabs and navigations happen inside it.',
+    description: 'Create a new named tab group for a task. Use this to organize browsing by task. Each group gets a label visible in Chrome. The new group becomes the active group; new tabs and navigations happen inside it.',
     inputSchema: {
       type: 'object',
       properties: {

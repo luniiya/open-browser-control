@@ -1,10 +1,10 @@
 # Open Browser Control
 
-Give AI agents control of **your browser** — Chrome or Firefox. Works with [Kiro](https://kiro.dev), [Claude Code](https://claude.ai/claude-code), [Claude Desktop](https://claude.ai/download), [Cursor](https://cursor.com), and any MCP client.
+Give AI agents control of **your browser** in Chrome or Firefox. Works with [Kiro](https://kiro.dev), [Claude Code](https://claude.ai/claude-code), [Claude Desktop](https://claude.ai/download), [Cursor](https://cursor.com), and any MCP client.
 
-The AI uses **your real browser** — your cookies, sessions, and logins. When it hits something it can't handle (sign-in, CAPTCHA, MFA), it asks you to step in, then continues where it left off.
+The AI uses **your real browser**, including your cookies, sessions, and logins. When it hits something it can't handle (sign-in, CAPTCHA, MFA), it asks you to step in, then continues where it left off.
 
-Install either the Chrome **or** the Firefox extension — the MCP server speaks the same protocol to both.
+Install either the Chrome **or** the Firefox extension. The MCP server speaks the same protocol to both.
 
 ## Isolated Helium profiles on moonmelon
 
@@ -20,6 +20,8 @@ with a letter or digit (63 characters maximum).
   before account actions. A failed switch keeps the previous profile.
 * `close_others: true` requests window closure for unused connected named profiles.
   Save manual work first. The default profile and profiles selected by other agents are spared.
+  To switch back immediately, use `launch: true`. The bridge waits up to five seconds
+  for both the extension and Helium to exit within the overall 25-second launch timeout.
 
 A new session uses the only connected profile if there is exactly one, otherwise
 `default`. Always select explicitly for account work. Disconnects never redirect a
@@ -45,7 +47,7 @@ after building to test the bridge with disposable homes and simulated browsers.
 
 Add to your MCP client's config:
 
-**Kiro** — add to `.kiro/settings/mcp.json` (workspace) or `~/.kiro/settings/mcp.json` (global):
+For **Kiro**, add to `.kiro/settings/mcp.json` (workspace) or `~/.kiro/settings/mcp.json` (global):
 ```json
 {
   "mcpServers": {
@@ -85,7 +87,7 @@ Add to your MCP config file:
 
 Pick whichever browser you'd like the AI to drive.
 
-**Chrome** — install from the Chrome Web Store:
+For **Chrome**, install from the Chrome Web Store:
 
 **[Open Browser Control on the Chrome Web Store](https://chromewebstore.google.com/detail/open-browser-control/icicfjcgocaakibmmaejmoipckofnnpl)**
 
@@ -108,7 +110,7 @@ This prints a path like `~/open-browser-control-extension-firefox`. Then:
 </details>
 
 <details>
-<summary><strong>Chrome — load unpacked</strong></summary>
+<summary><strong>Load unpacked in Chrome</strong></summary>
 
 The extension is auto-installed to `~/open-browser-control-extension/` on first run. Load it in Chrome:
 
@@ -172,7 +174,7 @@ AI browsing → hits login page → calls browser_request_user("Please sign in")
 | `browser_hover` | Hover over an element |
 | `browser_select_option` | Pick from a dropdown |
 | `browser_wait` | Wait for element, text, or fixed time |
-| `browser_screenshot` | Capture page as PNG (use sparingly — DOM tools are faster) |
+| `browser_screenshot` | Capture page as PNG (use sparingly because DOM tools are faster) |
 | `browser_request_user` | Ask user to take over (sign in, CAPTCHA, etc.) |
 | `browser_new_tab_group` | Create a named tab group for a task |
 | `browser_new_tab` | Open a new tab in the current group |

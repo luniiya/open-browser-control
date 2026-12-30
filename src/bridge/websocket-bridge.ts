@@ -2,7 +2,7 @@
  * WebSocket bridge that connects the Chrome extension to an external AI agent.
  *
  * The extension is always running (browser is always on). The agent comes and
- * goes. So we poll at a steady interval — fast enough that the agent never
+ * goes. So we poll at a steady interval fast enough that the agent never
  * waits, cheap enough that it doesn't matter when nothing is there.
  *
  * No exponential backoff. A failed connection to localhost is ~0 cost.
@@ -57,7 +57,7 @@ const POLL_INTERVAL = 2000;
 // MV3 backgrounds (Chrome SW, Firefox event page) idle-stop after ~30s,
 // which kills setInterval. We ride chrome.alarms as a backup.
 //
-// Firefox MV3 has a hard 1-minute minimum for alarm periods — a single
+// Firefox MV3 has a hard 1-minute minimum for alarm periods. A single
 // 1-min alarm fires too late to prevent the very first idle-stop, which
 // means the bg keeps flapping. The documented workaround is three alarms
 // staggered 20s apart (see Mozilla Discourse #128327): together they
@@ -68,7 +68,7 @@ const POLL_ALARM_PERIOD_MINUTES = 1;
 const POLL_ALARM_STAGGER_MS = 20_000;
 
 // Bridge rejects us because another extension (different instanceId) owns
-// this port. Retrying won't help — the user must change the port or stop
+// this port. Retrying won't help. The user must change the port or stop
 // the other browser.
 const CLOSE_CODE_CONFLICT = 4002;
 
@@ -122,7 +122,7 @@ export class WebSocketBridge {
     this.intentionalClose = true;
     this.stopPolling();
     this.stopKeepalive();
-    // Explicit disconnect clears the alarms too — caller is opting out of
+    // Explicit disconnect clears the alarms too. Caller is opting out of
     // auto-reconnect entirely (e.g. user pressed a "disconnect" button).
     if (typeof chrome !== 'undefined' && chrome.alarms) {
       for (const name of POLL_ALARM_NAMES) {
@@ -146,7 +146,7 @@ export class WebSocketBridge {
     const changed = this.port !== port;
     this.port = port;
     if (changed) {
-      // Port changed — clear any conflict state (user is telling us to try elsewhere)
+      // Port changed. Clear any conflict state (user is telling us to try elsewhere)
       // and force a fresh connection attempt.
       this.intentionalClose = false;
       if (this.ws) {
@@ -166,7 +166,7 @@ export class WebSocketBridge {
   // ─── Internal ────────────────────────────────────────────────────────────
 
   private tryConnect(): void {
-    // Already connected or mid-handshake — nothing to do
+    // Already connected or mid-handshake. Nothing to do
     if (this.ws?.readyState === WebSocket.OPEN || this.ws?.readyState === WebSocket.CONNECTING) {
       return;
     }
@@ -174,7 +174,7 @@ export class WebSocketBridge {
     try {
       this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`);
     } catch {
-      // Constructor can throw on invalid URL — shouldn't happen but be safe
+      // Constructor can throw on invalid URL. Shouldn't happen but be safe
       return;
     }
 
@@ -191,7 +191,7 @@ export class WebSocketBridge {
         },
       } as ExtensionMessage);
       this.startKeepalive();
-      // Stop polling while connected — we'll restart on close
+      // Stop polling while connected. We'll restart on close
       this.stopPolling();
     };
 
@@ -199,7 +199,7 @@ export class WebSocketBridge {
       try {
         const parsed = JSON.parse(event.data as string);
         // Bridge-originated event signalling we're being rejected. Stash the
-        // reason — onclose will flip us to the 'conflict' state with it.
+        // reason. The close handler will flip us to the 'conflict' state with it.
         if (parsed?.type === 'event' && parsed?.event === 'rejected') {
           this.pendingRejectionReason = typeof parsed.data?.reason === 'string' ? parsed.data.reason : null;
           return;
@@ -235,13 +235,13 @@ export class WebSocketBridge {
       if (this.intentionalClose) return;
       if (event.code === CLOSE_CODE_CONFLICT) {
         // Another extension already owns the bridge. Don't spam reconnects at
-        // 2s — but keep the 30s chrome.alarm going so we quietly take over
+        // 2s. But keep the 30s chrome.alarm going so we quietly take over
         // when the other browser closes.
         if (this.pollTimer) {
           clearInterval(this.pollTimer);
           this.pollTimer = null;
         }
-        // Keep the staggered alarms running — we want to wake and re-check
+        // Keep the staggered alarms running. We want to wake and re-check
         // whenever the other browser lets go. The fast 2s setInterval stays
         // off to avoid spamming rejections.
         if (typeof chrome !== 'undefined' && chrome.alarms) {
@@ -268,14 +268,14 @@ export class WebSocketBridge {
     };
 
     this.ws.onerror = () => {
-      // onclose fires after this — no need to do anything here
+      // onclose fires after this. No need to do anything here
     };
   }
 
   private startPolling(): void {
     // Schedule three alarms staggered 20s apart. Each has the minimum
     // 1-minute period Firefox MV3 allows, but because they're offset they
-    // collectively fire every 20s — frequent enough to reset Firefox's
+    // collectively fire every 20s, frequently enough to reset Firefox's
     // idle timer and also serve as a reconnect poke after the bg dies.
     // Overwrites any existing alarms with the same names on re-invocation
     // (e.g. after the bg wakes from suspension).
@@ -295,7 +295,7 @@ export class WebSocketBridge {
   }
 
   private stopPolling(): void {
-    // Only stop the setInterval here — leave the alarm running so the bg
+    // Only stop the setInterval here. Leave the alarm running so the bg
     // can be woken back up if the process dies while we're "connected".
     // The alarm is torn down explicitly in disconnect().
     if (this.pollTimer) {
