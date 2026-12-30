@@ -6,6 +6,39 @@ The AI uses **your real browser** — your cookies, sessions, and logins. When i
 
 Install either the Chrome **or** the Firefox extension — the MCP server speaks the same protocol to both.
 
+## Isolated Helium profiles on moonmelon
+
+Use one named profile per account. Run `helium-profile wispra-09` to create or reopen it,
+then log in to Instagram, TikTok and YouTube in that window. Repeat with another name
+such as `wispra-04`. Use lowercase letters, digits, hyphens and underscores, starting
+with a letter or digit (63 characters maximum).
+
+* `browser_list_profiles` returns the active name and each profile's configured and connected flags.
+* `browser_switch_profile` accepts `{"name":"wispra-09","create":true,"launch":true,"close_others":false}`.
+  Options default to false. Creation alone can select an offline directory. Launch waits
+  up to 25 seconds for the matching extension. Check success, active name and connection
+  before account actions. A failed switch keeps the previous profile.
+* `close_others: true` requests window closure for unused connected named profiles.
+  Save manual work first. The default profile and profiles selected by other agents are spared.
+
+A new session uses the only connected profile if there is exactly one, otherwise
+`default`. Always select explicitly for account work. Disconnects never redirect a
+pinned session. Each MCP process has one selection. Use separate processes for concurrent agents.
+
+The helper uses `~/.local/opt/helium/helium-wrapper`. The default data directory
+is `~/.config/net.imput.helium`. Each named profile keeps cookies, storage and a
+profile-labelled unpacked extension in `~/.config/helium-profiles/<name>`.
+Always open named profiles through the helper or MCP. Loading the default extension
+manually into a named profile would misidentify it. The bridge checks named Chromium
+extension origins against the unpacked path. The loopback bridge trusts local clients
+and provides no access control between local users or agents.
+
+After `npm run build`, link the helper once with
+`ln -s "$PWD/bridge-server/helium-profile.js" ~/.local/bin/helium-profile`.
+Fully quit and reopen named profiles to refresh their extension copies after builds.
+Restart existing MCP clients to discover new tools. Run `node --test test/profiles.test.js`
+after building to test the bridge with disposable homes and simulated browsers.
+
 ## Quick Start
 
 ### Step 1: Add MCP config

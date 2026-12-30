@@ -43,11 +43,12 @@ let ws = null;
 let wsReady = false;
 let wsConnected = false;   // WebSocket is open but session not yet started
 let sessionStarted = false; // session_start has been sent to the bridge
+let selectedProfile;
 let actionId = 0;
 const pendingActions = new Map();
 
 function connectToBridge() {
-  ws = new WebSocket(`ws://localhost:${BRIDGE_PORT}`);
+  ws = new WebSocket(`ws://127.0.0.1:${BRIDGE_PORT}`);
 
   ws.on('open', () => {
     wsConnected = true;
@@ -61,6 +62,7 @@ function connectToBridge() {
 
       // Bridge confirms our session
       if (msg.type === 'session_started') {
+        selectedProfile = msg.profile;
         wsReady = true;
         sessionStarted = true;
         log(`Session registered: ${msg.session} ("${msg.name}")`);
@@ -111,6 +113,8 @@ function ensureSession() {
     // Send session_start now (first time a tool needs the browser)
     ws.send(JSON.stringify({
       type: 'session_start',
+      lazy: true,
+      profile: selectedProfile,
       session: SESSION_ID,
       name: sessionName,
     }));
@@ -150,15 +154,23 @@ async function sendAction(action, params = {}) {
     const id = `${SESSION_ID}-${++actionId}`;
     const message = { type: 'action', action, id, session: SESSION_ID, params };
 
-    pendingActions.set(id, { resolve, reject });
+    pendingActions.set(id, {
+      resolve(result) {
+        clearTimeout(timer);
+        if (action === 'switch_profile' && result.success) selectedProfile = result.data.active;
+        resolve(result);
+      },
+      reject(err) { clearTimeout(timer); reject(err); },
+    });
     ws.send(JSON.stringify(message));
 
-    setTimeout(() => {
+    const timeout = 30000;
+    const timer = setTimeout(() => {
       if (pendingActions.has(id)) {
         pendingActions.delete(id);
-        reject(new Error(`Timeout waiting for ${action} result (30s)`));
+        reject(new Error(`Timeout waiting for ${action} result (${timeout / 1000}s)`));
       }
-    }, 30000);
+    }, timeout);
   });
 }
 
@@ -199,6 +211,26 @@ async function ensureBridge() {
 // ─── MCP Tool Definitions ────────────────────────────────────────────────────
 
 const MCP_TOOLS = [
+  {
+    name: 'browser_list_profiles',
+    description: 'List configured and connected browser profiles and this session’s active profile.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_switch_profile',
+    description: 'Select a profile for this session. Await success and check connected before browser actions. A failed switch leaves the previous selection active.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,62}$' },
+        create: { type: 'boolean', default: false, description: 'Create missing data directory. Without launch it may be offline.' },
+        launch: { type: 'boolean', default: false, description: 'Start Helium if needed and wait for its extension.' },
+        close_others: { type: 'boolean', default: false, description: 'Request shutdown of unused connected named Helium profiles. Always spare default.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'browser_screenshot',
     description: 'Take a screenshot of the current browser page. Returns the file path to a saved PNG image. Screenshots are slow and heavy — prefer browser_get_dom and browser_get_page_info to understand page content and structure. Use screenshots only when you need to verify visual layout, debug rendering issues, or when DOM inspection is insufficient (e.g. canvas, images, charts). The response includes a `pageRect` describing which page-coordinate region the image depicts. To zoom into fine detail (especially after a full-page shot), call again with `rect:{x,y,width,height}` narrowed to a sub-region of that pageRect — coordinates are page CSS pixels.',
@@ -410,6 +442,8 @@ const MCP_TOOLS = [
 ];
 
 const TOOL_TO_ACTION = {
+  browser_list_profiles: 'list_profiles',
+  browser_switch_profile: 'switch_profile',
   browser_screenshot: 'screenshot',
   browser_click: 'click',
   browser_type: 'type',

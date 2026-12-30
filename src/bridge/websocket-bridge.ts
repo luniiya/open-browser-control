@@ -46,6 +46,10 @@ export interface BridgeIdentity {
 
 const DEFAULT_PORT = 9334;
 
+function profileName(): string {
+  return chrome.runtime.getManifest().name.match(/^Open Browser Control \[([a-z0-9_-]+)\]$/)?.[1] ?? 'default';
+}
+
 // Retry every 2 seconds. A failed WebSocket to localhost is essentially free.
 // This means worst case the agent waits <2s after starting its server.
 const POLL_INTERVAL = 2000;
@@ -168,7 +172,7 @@ export class WebSocketBridge {
     }
 
     try {
-      this.ws = new WebSocket(`ws://localhost:${this.port}`);
+      this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`);
     } catch {
       // Constructor can throw on invalid URL — shouldn't happen but be safe
       return;
@@ -183,6 +187,7 @@ export class WebSocketBridge {
           version: '0.1.0',
           browser: this.identity.browser,
           instanceId: this.identity.instanceId,
+          profile: profileName(),
         },
       } as ExtensionMessage);
       this.startKeepalive();
@@ -197,6 +202,16 @@ export class WebSocketBridge {
         // reason — onclose will flip us to the 'conflict' state with it.
         if (parsed?.type === 'event' && parsed?.event === 'rejected') {
           this.pendingRejectionReason = typeof parsed.data?.reason === 'string' ? parsed.data.reason : null;
+          return;
+        }
+        // Only a named Helium bundle can close its own windows.
+        if (parsed?.type === 'event' && parsed.event === 'close_profile') {
+          const name = profileName();
+          if (name !== 'default' && parsed.data?.name === name) {
+            void chrome.windows.getAll().then(windows => Promise.all(
+              windows.map(win => win.id == null ? undefined : chrome.windows.remove(win.id)),
+            )).catch(err => console.warn('Could not close profile', err));
+          }
           return;
         }
         if (!isValidAgentMessage(parsed)) {
