@@ -1,10 +1,45 @@
 # Open Browser Control
 
-Give AI agents control of **your browser** — Chrome or Firefox. Works with [Kiro](https://kiro.dev), [Claude Code](https://claude.ai/claude-code), [Claude Desktop](https://claude.ai/download), [Cursor](https://cursor.com), and any MCP client.
+Give AI agents control of **your browser** in Chrome or Firefox. Works with [Kiro](https://kiro.dev), [Claude Code](https://claude.ai/claude-code), [Claude Desktop](https://claude.ai/download), [Cursor](https://cursor.com), and any MCP client.
 
-The AI uses **your real browser** — your cookies, sessions, and logins. When it hits something it can't handle (sign-in, CAPTCHA, MFA), it asks you to step in, then continues where it left off.
+The AI uses **your real browser**, including your cookies, sessions, and logins. When it hits something it can't handle (sign-in, CAPTCHA, MFA), it asks you to step in, then continues where it left off.
 
-Install either the Chrome **or** the Firefox extension — the MCP server speaks the same protocol to both.
+Install either the Chrome **or** the Firefox extension. The MCP server speaks the same protocol to both.
+
+## Isolated Helium profiles on moonmelon
+
+Use one named profile per account. Run `helium-profile wispra-09` to create or reopen it,
+then log in to Instagram, TikTok and YouTube in that window. Repeat with another name
+such as `wispra-04`. Use lowercase letters, digits, hyphens and underscores, starting
+with a letter or digit (63 characters maximum).
+
+* `browser_list_profiles` returns the active name and each profile's configured and connected flags.
+* `browser_switch_profile` accepts `{"name":"wispra-09","create":true,"launch":true,"close_others":false}`.
+  Options default to false. Creation alone can select an offline directory. Launch waits
+  up to 25 seconds for the matching extension. Check success, active name and connection
+  before account actions. A failed switch keeps the previous profile.
+* `close_others: true` requests window closure for unused connected named profiles.
+  Save manual work first. The default profile and profiles selected by other agents are spared.
+  To switch back immediately, use `launch: true`. The bridge waits up to five seconds
+  for both the extension and Helium to exit within the overall 25-second launch timeout.
+
+A new session uses the only connected profile if there is exactly one, otherwise
+`default`. Always select explicitly for account work. Disconnects never redirect a
+pinned session. Each MCP process has one selection. Use separate processes for concurrent agents.
+
+The helper uses `~/.local/opt/helium/helium-wrapper`. The default data directory
+is `~/.config/net.imput.helium`. Each named profile keeps cookies, storage and a
+profile-labelled unpacked extension in `~/.config/helium-profiles/<name>`.
+Always open named profiles through the helper or MCP. Loading the default extension
+manually into a named profile would misidentify it. The bridge checks named Chromium
+extension origins against the unpacked path. The loopback bridge trusts local clients
+and provides no access control between local users or agents.
+
+After `npm run build`, link the helper once with
+`ln -s "$PWD/bridge-server/helium-profile.js" ~/.local/bin/helium-profile`.
+Fully quit and reopen named profiles to refresh their extension copies after builds.
+Restart existing MCP clients to discover new tools. Run `node --test test/profiles.test.js`
+after building to test the bridge with disposable homes and simulated browsers.
 
 ## Quick Start
 
@@ -12,7 +47,7 @@ Install either the Chrome **or** the Firefox extension — the MCP server speaks
 
 Add to your MCP client's config:
 
-**Kiro** — add to `.kiro/settings/mcp.json` (workspace) or `~/.kiro/settings/mcp.json` (global):
+For **Kiro**, add to `.kiro/settings/mcp.json` (workspace) or `~/.kiro/settings/mcp.json` (global):
 ```json
 {
   "mcpServers": {
@@ -52,7 +87,7 @@ Add to your MCP config file:
 
 Pick whichever browser you'd like the AI to drive.
 
-**Chrome** — install from the Chrome Web Store:
+For **Chrome**, install from the Chrome Web Store:
 
 **[Open Browser Control on the Chrome Web Store](https://chromewebstore.google.com/detail/open-browser-control/icicfjcgocaakibmmaejmoipckofnnpl)**
 
@@ -75,7 +110,7 @@ This prints a path like `~/open-browser-control-extension-firefox`. Then:
 </details>
 
 <details>
-<summary><strong>Chrome — load unpacked</strong></summary>
+<summary><strong>Load unpacked in Chrome</strong></summary>
 
 The extension is auto-installed to `~/open-browser-control-extension/` on first run. Load it in Chrome:
 
@@ -139,7 +174,7 @@ AI browsing → hits login page → calls browser_request_user("Please sign in")
 | `browser_hover` | Hover over an element |
 | `browser_select_option` | Pick from a dropdown |
 | `browser_wait` | Wait for element, text, or fixed time |
-| `browser_screenshot` | Capture page as PNG (use sparingly — DOM tools are faster) |
+| `browser_screenshot` | Capture page as PNG (use sparingly because DOM tools are faster) |
 | `browser_request_user` | Ask user to take over (sign in, CAPTCHA, etc.) |
 | `browser_new_tab_group` | Create a named tab group for a task |
 | `browser_new_tab` | Open a new tab in the current group |

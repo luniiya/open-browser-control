@@ -43,15 +43,16 @@ let ws = null;
 let wsReady = false;
 let wsConnected = false;   // WebSocket is open but session not yet started
 let sessionStarted = false; // session_start has been sent to the bridge
+let selectedProfile;
 let actionId = 0;
 const pendingActions = new Map();
 
 function connectToBridge() {
-  ws = new WebSocket(`ws://localhost:${BRIDGE_PORT}`);
+  ws = new WebSocket(`ws://127.0.0.1:${BRIDGE_PORT}`);
 
   ws.on('open', () => {
     wsConnected = true;
-    // Don't send session_start yet — wait until a tool call actually needs the browser.
+    // Don't send session_start yet. Wait until a tool call actually needs the browser.
     // This avoids opening a tab group immediately when the MCP server starts.
   });
 
@@ -61,6 +62,7 @@ function connectToBridge() {
 
       // Bridge confirms our session
       if (msg.type === 'session_started') {
+        selectedProfile = msg.profile;
         wsReady = true;
         sessionStarted = true;
         log(`Session registered: ${msg.session} ("${msg.name}")`);
@@ -111,6 +113,8 @@ function ensureSession() {
     // Send session_start now (first time a tool needs the browser)
     ws.send(JSON.stringify({
       type: 'session_start',
+      lazy: true,
+      profile: selectedProfile,
       session: SESSION_ID,
       name: sessionName,
     }));
@@ -131,7 +135,7 @@ function ensureSession() {
 
 function updateSessionName(name) {
   if (!sessionStarted) {
-    // Session hasn't started yet — the name will be used when session_start is sent
+    // Session hasn't started yet. The name will be used when session_start is sent
     return;
   }
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -150,15 +154,23 @@ async function sendAction(action, params = {}) {
     const id = `${SESSION_ID}-${++actionId}`;
     const message = { type: 'action', action, id, session: SESSION_ID, params };
 
-    pendingActions.set(id, { resolve, reject });
+    pendingActions.set(id, {
+      resolve(result) {
+        clearTimeout(timer);
+        if (action === 'switch_profile' && result.success) selectedProfile = result.data.active;
+        resolve(result);
+      },
+      reject(err) { clearTimeout(timer); reject(err); },
+    });
     ws.send(JSON.stringify(message));
 
-    setTimeout(() => {
+    const timeout = 30000;
+    const timer = setTimeout(() => {
       if (pendingActions.has(id)) {
         pendingActions.delete(id);
-        reject(new Error(`Timeout waiting for ${action} result (30s)`));
+        reject(new Error(`Timeout waiting for ${action} result (${timeout / 1000}s)`));
       }
-    }, 30000);
+    }, timeout);
   });
 }
 
@@ -200,8 +212,28 @@ async function ensureBridge() {
 
 const MCP_TOOLS = [
   {
+    name: 'browser_list_profiles',
+    description: 'List configured and connected browser profiles and this session’s active profile.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_switch_profile',
+    description: 'Select a profile for this session. Await success and check connected before browser actions. A failed switch leaves the previous selection active.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,62}$' },
+        create: { type: 'boolean', default: false, description: 'Create missing data directory. Without launch it may be offline.' },
+        launch: { type: 'boolean', default: false, description: 'Start Helium if needed and wait for its extension.' },
+        close_others: { type: 'boolean', default: false, description: 'Request shutdown of unused connected named Helium profiles. Always spare default.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'browser_screenshot',
-    description: 'Take a screenshot of the current browser page. Returns the file path to a saved PNG image. Screenshots are slow and heavy — prefer browser_get_dom and browser_get_page_info to understand page content and structure. Use screenshots only when you need to verify visual layout, debug rendering issues, or when DOM inspection is insufficient (e.g. canvas, images, charts). The response includes a `pageRect` describing which page-coordinate region the image depicts. To zoom into fine detail (especially after a full-page shot), call again with `rect:{x,y,width,height}` narrowed to a sub-region of that pageRect — coordinates are page CSS pixels.',
+    description: 'Take a screenshot of the current browser page. Returns the file path to a saved PNG image. Screenshots are slow and heavy. Prefer browser_get_dom and browser_get_page_info to understand page content and structure. Use screenshots only when you need to verify visual layout, debug rendering issues, or when DOM inspection is insufficient (e.g. canvas, images, charts). The response includes a `pageRect` describing which page-coordinate region the image depicts. To zoom into fine detail (especially after a full-page shot), call again with `rect:{x,y,width,height}` narrowed to a sub-region of that pageRect. Coordinates are page CSS pixels.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -275,7 +307,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_get_dom',
-    description: 'Get the page DOM structure. Returns interactive elements with their text, roles, and positions. This is the primary way to understand what is on the page — use it to find elements to click, read text content, and understand page layout. Faster and more detailed than screenshots.',
+    description: 'Get the page DOM structure. Returns interactive elements with their text, roles, and positions. This is the primary way to understand what is on the page. Use it to find elements to click, read text content, and understand page layout. Faster and more detailed than screenshots.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -286,7 +318,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_get_page_info',
-    description: 'Get current page metadata: URL, title, dimensions, scroll position. Use this to quickly check where you are and whether navigation succeeded — much faster than a screenshot.',
+    description: 'Get current page metadata: URL, title, dimensions, scroll position. Use this to quickly check where you are and whether navigation succeeded. This is much faster than a screenshot.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -316,7 +348,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_execute_js',
-    description: 'Execute JavaScript in the page context and return the result. Useful for extracting specific data, reading computed styles, or interacting with page APIs — often more precise than screenshots for getting exact values.',
+    description: 'Execute JavaScript in the page context and return the result. Useful for extracting specific data, reading computed styles, or interacting with page APIs. This is often more precise than screenshots for getting exact values.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -386,7 +418,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_new_tab_group',
-    description: 'Create a new named tab group for a task. Use this to organize browsing by task — each group gets a label visible in Chrome. The new group becomes the active group; new tabs and navigations happen inside it.',
+    description: 'Create a new named tab group for a task. Use this to organize browsing by task. Each group gets a label visible in Chrome. The new group becomes the active group; new tabs and navigations happen inside it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -410,6 +442,8 @@ const MCP_TOOLS = [
 ];
 
 const TOOL_TO_ACTION = {
+  browser_list_profiles: 'list_profiles',
+  browser_switch_profile: 'switch_profile',
   browser_screenshot: 'screenshot',
   browser_click: 'click',
   browser_type: 'type',
